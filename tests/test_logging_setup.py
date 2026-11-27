@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from langgraph.errors import GraphInterrupt
 from pydantic import BaseModel
 
 from topic_agent import logging_setup as ls
@@ -197,6 +198,21 @@ def test_logged_node_reraises_and_logs_error(memory_handler):
     assert errors[0]["error"] == "ValueError('bad state')"
     assert isinstance(errors[0]["duration_ms"], int)
     assert events(memory_handler, "node_end") == []
+
+
+def test_logged_node_lets_graph_interrupt_pass_silently(memory_handler):
+    # interrupt() 在 runnable 上下文之外只会抛 RuntimeError，所以这里直接抛它内部使用的 GraphInterrupt
+    sentinel = GraphInterrupt(())
+
+    @logged_node
+    def hil_intent_node(state: dict) -> dict:
+        raise sentinel
+
+    with pytest.raises(GraphInterrupt) as info:
+        hil_intent_node({"session_id": "s1"})
+
+    assert info.value is sentinel
+    assert event_names(memory_handler) == ["node_start"]
 
 
 # ---------- JsonlFormatter ----------

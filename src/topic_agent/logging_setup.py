@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
+from langgraph.errors import GraphInterrupt
 from pydantic import BaseModel
 
 LOGGER_NAME = "topic_agent"
@@ -106,7 +107,11 @@ def _elapsed_ms(started: float) -> int:
 
 
 def logged_node(func: F) -> F:
-    """装饰 LangGraph 节点：自动记录 node_start / node_end（含 state 变化摘要）；异常时记 node_error 并原样重抛。"""
+    """装饰 LangGraph 节点：自动记录 node_start / node_end（含 state 变化摘要）；异常时记 node_error 并原样重抛。
+
+    HIL 节点里的 ``interrupt()`` 以 ``GraphInterrupt`` 异常穿出，这是正常流程而非错误：原样放行、不记事件，
+    ``hil_interrupt`` / ``hil_resume`` 事件由 CLI 负责记录。
+    """
 
     @functools.wraps(func)
     def wrapper(state: dict) -> dict:
@@ -114,7 +119,9 @@ def logged_node(func: F) -> F:
         log_event("node_start", node=node)
         started = time.perf_counter()
         try:
-            updates = func(state)
+            updates = func(state) or {}
+        except GraphInterrupt:
+            raise
         except Exception as exc:
             log_event("node_error", node=node, duration_ms=_elapsed_ms(started), error=repr(exc))
             raise
