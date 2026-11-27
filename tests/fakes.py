@@ -128,7 +128,13 @@ def default_handler(cls: type[BaseModel], messages: list[dict]) -> BaseModel:
             }
         )
     if name == "ConflictBatch":
-        return cls.model_validate({"conflicts": []})
+        # 默认给前两条路径制造一处冲突，让 compare 阶段的 evidence 在端到端里也有覆盖
+        path_ids = sorted(set(re.findall(r"\bP\d+\b", user_text)))
+        if len(path_ids) < 2:
+            return cls.model_validate({"conflicts": []})
+        return cls.model_validate(
+            {"conflicts": [{"path_a": path_ids[0], "path_b": path_ids[1], "description": f"两条路径对同一文献的解读相反 {cite0}"}]}
+        )
     if name == "DeepAnalysis":
         return cls.model_validate(
             {

@@ -122,7 +122,7 @@ def test_compare_weighted_formula_exact(fake_deps):
 
 
 def test_compare_sorted_desc(fake_deps):
-    chat = FakeChat()
+    chat = FakeChat(make_handler())  # 显式无冲突：默认 handler 会给前两条路径制造一处冲突
 
     matrix = build_compare_node(fake_deps.repo, chat)(fake_deps.state)["matrix"]
 
