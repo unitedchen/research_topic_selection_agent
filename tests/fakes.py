@@ -94,16 +94,23 @@ def default_handler(cls: type[BaseModel], messages: list[dict]) -> BaseModel:
     if name == "ClusterNaming":
         return cls.model_validate({"name": "主题簇", "description": "该簇关注的方法与应用。"})
     if name == "PathBatch":
+        # 四条路径刻意使用互不重叠的词汇：词袋向量下两两余弦距离 > 0.3，才不会被 path_gen 判为近似重复
+        specs = [
+            ("Unsupervised consistency probing", "Can self-consistency scores flag hallucinated statements without labels?", "Sample multiple generations and measure their disagreement"),
+            ("Retrieval grounded verification", "Does evidence retrieval reduce factual errors in generated answers?", "Attach retrieved passages and check entailment"),
+            ("Uncertainty calibration signals", "Do token probabilities predict fabricated claims?", "Train a calibrator on logit features"),
+            ("Self-check prompting pipelines", "Can chain-of-verification questioning expose unsupported content?", "Generate verification questions and cross-examine them"),
+        ]
         paths = [
             CandidatePath(
                 path_id=f"P{i + 1}",
-                title=f"Path {i + 1}: approach variant {chr(ord('a') + i)}",
-                research_question=f"Does variant {i + 1} reduce error {cite(i)}?",
-                approach=f"Train a detector with strategy {i + 1} {cite(i)}",
+                title=title,
+                research_question=f"{question} {cite(i)}",
+                approach=f"{approach} {cite(i)}",
                 novelty=ScoredDimension(score=3.0 + 0.5 * i, reasoning=f"Novel because {cite(i)}"),
                 feasibility=ScoredDimension(score=4.0, reasoning=f"Feasible with 4xA100 {cite0}"),
             )
-            for i in range(4)
+            for i, (title, question, approach) in enumerate(specs)
         ]
         return cls.model_validate({"paths": paths})
     if name == "PathScores":
