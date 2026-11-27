@@ -2,3 +2,10 @@
 .DS_Store
 __pycache__/
 *.pyc
+.env
+.venv/
+reports/
+logs/
+eval/results/
+*.egg-info/
+.pytest_cache/

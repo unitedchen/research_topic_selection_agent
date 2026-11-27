@@ -16,7 +16,7 @@
 
 - Python 3.12，`.python-version` 固定；所有依赖经 `uv` 管理，`pyproject.toml` 锁定
 - LangGraph `StateGraph` + `interrupt()` + `PostgresSaver`；`recursion_limit = 50`
-- PostgreSQL 17 + pgvector（brew），库 `topic_agent` / `topic_agent_test`（spec §8，用户已确认安装）
+- PostgreSQL 18 + pgvector（brew；原定 17，因 Homebrew pgvector 0.8.7 不再提供 @17 构建，用户确认改 18，见 spec §8），库 `topic_agent` / `topic_agent_test`
 - LLM 代码零 provider 专有调用：GLM / DeepSeek / 硅基流动统一 `ChatOpenAI(model, api_key, base_url, temperature=0.2)`
 - 单元测试不依赖 PG、网络、API key；集成测试（`@pytest.mark.integration`）连不上 PG 时 **skip 而非 fail**；`uv run eval` 独立于 pytest
 - S2 无 key 时 1 req/s；所有请求带重试与退避
@@ -56,8 +56,8 @@ git checkout -b feat/mvp-implementation
 - [ ] **Step 2: 安装 PostgreSQL（spec §8，用户已确认）**
 
 ```bash
-brew install postgresql@17 pgvector
-brew services start postgresql@17
+brew install postgresql@18 pgvector
+brew services start postgresql@18
 createdb topic_agent && createdb topic_agent_test
 ```
 

@@ -57,7 +57,7 @@ MVP 的目的不是实现 `DESIGN.md`，而是**用一个真实跑通的端到�
 
 - **语言与工具链**：Python 3.12（uv 管理，`.python-version` 固定；系统 3.15 对科学计算栈过新）；所有依赖通过 `uv` 安装，`pyproject.toml` 锁定
 - **编排**：LangGraph `StateGraph`，人工中断用 `interrupt()`，持久化用 `PostgresSaver`
-- **数据库**：PostgreSQL 16 或 17 + pgvector 扩展。本机当前**没有** PostgreSQL 和 Docker，前置条件是通过 Homebrew 安装（见第 8 节），需用户确认
+- **数据库**：PostgreSQL 18 + pgvector 扩展。本机当前**没有** PostgreSQL 和 Docker，前置条件是通过 Homebrew 安装（见第 8 节），需用户确认。（原定 17，2026-11-27 执行时发现 Homebrew pgvector 0.8.7 只编译 @18/@19，`CREATE EXTENSION vector` 在 @17 下不可用，经用户确认改为 18）
 - **LLM**：多 provider，通过 `.env` 切换。首期支持 GLM（`https://open.bigmodel.cn/api/paas/v4/`）和 DeepSeek（`https://api.deepseek.com`），都走 OpenAI 兼容协议，代码里不出现任何 provider 专有调用。`LLM_PROVIDER` 指定 chat 用哪家。API key 由用户在最后手动配置到 `.env`，多组 key 可并存，未激活的 provider 不要求填 key
 - **Embedding**：可插拔，`EMBEDDING_PROVIDER=glm | siliconflow | local`。**DeepSeek 官方 API 没有 embedding 接口**（2026-11 确认），chat 用 DeepSeek 时 embedding 必须另选。三选项：`glm`：GLM `embedding-3`，需 GLM key；`siliconflow`：硅基流动托管的 `BAAI/bge-m3`，免费、OpenAI 兼容、同一平台也托管 DeepSeek chat，适合只有 DeepSeek 的场景；`local`：本地 sentence-transformers 模型（默认 `BAAI/bge-m3`，可换 `Qwen/Qwen3-Embedding-0.6B`），离线免费，需 `uv sync --extra local-embedding`。所有选项输出 1024 维，共用同一 pgvector 列，切换只改 env
 - **测试分层**（评估者会在本机运行代码，`pytest` 必须零配置可跑）：
@@ -457,14 +457,16 @@ LOG_LEVEL=INFO                  # DEBUG 额外记录完整 prompt 与响应（�
 7. `docs/sample/` 含一份真实运行的报告样例和评估指标表
 8. 每个会话产生 `logs/<session_id>.jsonl`，包含 4.10 全部事件类型；`node_end` 有 state 变化摘要，`llm_call_end` 有 token 用量与延迟
 
-## 8. 前置条件（已确认，2026-11-26）
+## 8. 前置条件（已确认，2026-11-26；版本更新 2026-11-27）
 
 本机没有 PostgreSQL 和 pgvector，用户已同意通过 Homebrew 安装。Task 1 执行：
 
 ```bash
-brew install postgresql@17 pgvector
-brew services start postgresql@17
+brew install postgresql@18 pgvector
+brew services start postgresql@18
 createdb topic_agent && createdb topic_agent_test
 ```
 
 这会在用户机器上安装并启动一个 PostgreSQL 服务。`README.md` 记录同样的步骤供评估者复现。
+
+> 版本说明：Homebrew 的 `pgvector` 0.8.7 只为 `postgresql@18` / `postgresql@19` 提供预编译版本，`postgresql@17` 下 `CREATE EXTENSION vector` 会报 "extension is not available"。原计划的 17 因此改为 18；若评估者机器上 `psql` 未在 PATH 中，可用 `/opt/homebrew/opt/postgresql@18/bin/psql`。
