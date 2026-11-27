@@ -1,0 +1,120 @@
+# 科研选题报告
+
+- 会话 ID：`{{ report.session_id }}`
+- 研究想法：{{ report.user_input.research_idea | oneline }}
+- 领域：{{ report.user_input.field }}
+- 时间约束：{{ report.user_input.timeframe or "未给出" }}
+- 资源约束：{{ report.user_input.resource_constraints | join("、") if report.user_input.resource_constraints else "无" }}
+
+## 意图卡
+
+- **核心问题**：{{ report.intent_card.core_question | oneline }}
+- **关键概念**：{{ report.intent_card.key_concepts | join("、") }}
+- **检索式**：`{{ report.intent_card.search_query }}`
+- **年份范围**：{{ report.intent_card.time_window[0] }} – {{ report.intent_card.time_window[1] }}
+{% if report.intent_card.ambiguity_notes %}
+- **歧义标记**：
+{% for note in report.intent_card.ambiguity_notes %}
+  - {{ note | oneline }}
+{% endfor %}
+{% else %}
+- **歧义标记**：无
+{% endif %}
+
+## 方向全景
+
+- **饱和度**：{{ saturation_labels.get(report.landscape.saturation_level, report.landscape.saturation_level) }}
+- **主题簇数**：{{ report.landscape.clusters | length }}
+
+### 主题簇
+
+{% for cluster in report.landscape.clusters %}
+- **{{ cluster.name }}**（{{ cluster.paper_ids | length }} 篇）：{{ cluster.description | oneline }}
+  - 代表文献：{{ cluster.representative_ids | join(", ") if cluster.representative_ids else "无" }}
+{% else %}
+- 未形成主题簇（文献不足）
+{% endfor %}
+
+### 里程碑文献（Top-10）
+
+{% if report.landscape.landmarks %}
+{{ report.landscape.landmarks[:10] | join(", ") }}
+{% else %}
+无
+{% endif %}
+
+### 时间线（年份 → 文献数）
+
+{% for year, count in report.landscape.timeline | dictsort %}
+- {{ year }}：{{ count }} 篇
+{% else %}
+- 无年份数据
+{% endfor %}
+
+## 候选路径对比
+
+权重：{% for name, weight in report.matrix.weights.items() %}{{ name }} {{ "%.2f" | format(weight) }}{{ "、" if not loop.last }}{% endfor %}。加权分 = Σ 权重 × 维度分（风险维度取 6 − 风险分）。
+
+| 排名 | 路径 | 标题 | 新颖度 | 可行性 | 影响 | 风险 | 加权分 | 选中 |
+|---|---|---|---|---|---|---|---|---|
+{% for compared in report.matrix.paths %}
+{% set candidate = paths_by_id.get(compared.path_id) %}
+| {{ loop.index }} | {{ compared.path_id }} | {{ (candidate.title | oneline) if candidate else "—" }} | {{ ("%.2f" | format(candidate.novelty.score)) if candidate else "—" }} | {{ ("%.2f" | format(candidate.feasibility.score)) if candidate else "—" }} | {{ "%.2f" | format(compared.impact.score) }} | {{ "%.2f" | format(compared.risk.score) }} | {{ "%.2f" | format(compared.weighted_score) }} | {{ "已选中" if compared.path_id in selected_ids else "" }} |
+{% else %}
+| — | — | 无候选路径 | — | — | — | — | — | — |
+{% endfor %}
+
+### 路径间冲突
+
+{% for conflict in report.matrix.conflicts %}
+- {{ conflict.path_a }} ↔ {{ conflict.path_b }}：{{ conflict.description | oneline }}
+{% else %}
+- 未检测到明显冲突
+{% endfor %}
+
+## 选中路径深度分析
+
+{% for analysis in report.analyses %}
+{% set candidate = paths_by_id.get(analysis.path_id) %}
+### {{ loop.index }}. {{ (candidate.title | oneline) if candidate else analysis.path_id }}（{{ analysis.path_id }}）
+
+- **研究问题**：{{ (candidate.research_question | oneline) if candidate else "—" }}
+- **推荐做法**：{{ analysis.recommended_approach | oneline(400) }}
+- **时间估计**：{{ analysis.timeline_estimate | oneline(400) }}
+- **潜在风险**：
+{% for risk in analysis.potential_risks %}
+  - {{ risk | oneline(400) }}
+{% else %}
+  - 无
+{% endfor %}
+
+{% else %}
+未选择任何路径，本次报告不含深度分析。
+
+{% endfor %}
+
+## 证据表
+
+共 {{ report.evidence | length }} 条 (claim, paper_id) 记录：verified {{ n_verified }} 条，unverified {{ n_unverified }} 条。带 {{ unverified_mark }} 标记的引用不在本次检索到的文献集合内，不可作为依据。
+
+| # | stage | paper_id | 验证状态 | claim 摘要 | quote 摘要 |
+|---|---|---|---|---|---|
+{% for item in report.evidence %}
+| {{ loop.index }} | {{ item.stage }} | {{ item.paper_id }} | {{ (unverified_mark if item.verification_status == "unverified" else "verified") }} | {{ item.claim | oneline }} | {{ (item.quote | oneline) if item.quote else "—" }} |
+{% else %}
+| 0 | — | — | — | 无证据记录 | — |
+{% endfor %}
+
+## 局限性说明
+
+{% for statement in limitations %}
+- {{ statement }}
+{% endfor %}
+{% if warnings %}
+
+### 会话警告
+
+{% for warning in warnings %}
+- {{ warning | oneline(400) }}
+{% endfor %}
+{% endif %}
