@@ -19,13 +19,6 @@ from topic_agent.config import (
 )
 
 
-@pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
-    # shell 变量优先于 .env，机器上若 export 过真实 key 会污染所有用例
-    for name in Settings.model_fields:
-        monkeypatch.delenv(name.upper(), raising=False)
-
-
 def _settings_from_env_file(tmp_path, **env) -> Settings:
     env_file = tmp_path / ".env"
     env_file.write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
