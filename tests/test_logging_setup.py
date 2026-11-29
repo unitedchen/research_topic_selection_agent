@@ -259,23 +259,24 @@ def test_jsonl_formatter_serializes_event_fields_with_fallbacks():
 
 def test_configure_logging_writes_file_and_is_idempotent(tmp_path, clean_logger, monkeypatch):
     monkeypatch.delenv("LOG_LEVEL", raising=False)
+    foreign_handlers = [h for h in clean_logger.handlers]  # 例如 pytest 的 LogCaptureHandler，不属于本模块
     ls.configure_logging("sess-1", log_dir=tmp_path)
-    first_handlers = list(clean_logger.handlers)
+    first_installed = list(ls._installed_handlers)
     ls.configure_logging("sess-1", log_dir=tmp_path)
-    second_handlers = list(clean_logger.handlers)
+    second_installed = list(ls._installed_handlers)
 
-    # 旧 handler 全部卸载并关闭（文件 handler 的 stream 已释放）
-    assert all(h not in second_handlers for h in first_handlers)
+    # 上次安装的 handler 全部卸载并关闭（文件 handler 的 stream 已释放）；外部 handler 原样保留
+    assert all(h not in clean_logger.handlers for h in first_installed)
     assert all(
-        getattr(h, "stream", None) is None for h in first_handlers if isinstance(h, logging.FileHandler)
+        getattr(h, "stream", None) is None for h in first_installed if isinstance(h, logging.FileHandler)
     )
+    assert all(h in clean_logger.handlers for h in foreign_handlers)
 
-    file_handlers = [h for h in second_handlers if isinstance(h, logging.FileHandler)]
-    console_handlers = [
-        h for h in second_handlers if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
-    ]
+    file_handlers = [h for h in second_installed if isinstance(h, logging.FileHandler)]
+    console_handlers = [h for h in second_installed if type(h) is logging.StreamHandler]
     assert len(file_handlers) == 1
     assert len(console_handlers) == 1
+    assert all(h in clean_logger.handlers for h in second_installed)
     assert clean_logger.level == logging.INFO
     assert isinstance(file_handlers[0].formatter, JsonlFormatter)
 

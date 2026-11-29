@@ -48,20 +48,25 @@ def set_session_id(session_id: str) -> None:
     _session_id = session_id
 
 
+_installed_handlers: list[logging.Handler] = []
+
+
 def configure_logging(
     session_id: str, log_dir: Path = Path("logs"), level: str | None = None
 ) -> None:
-    """幂等地配置会话日志：清理旧 handler，挂 JSONL 文件 handler 与控制台 handler。
+    """幂等地配置会话日志：清理上次安装的 handler，挂 JSONL 文件 handler 与控制台 handler。
 
+    只移除本函数上次安装的 handler，不碰别人挂在同一 logger 上的 handler（如测试的内存 handler）。
     ``level=None`` 时读 env ``LOG_LEVEL``（默认 INFO）。
     """
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
 
     logger = _get_logger()
-    for handler in list(logger.handlers):
+    for handler in _installed_handlers:
         logger.removeHandler(handler)
         handler.close()
+    _installed_handlers.clear()
     logger.setLevel(_resolve_level(level))
 
     file_handler = logging.FileHandler(log_dir / f"{session_id}.jsonl", encoding="utf-8")
@@ -71,6 +76,7 @@ def configure_logging(
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(ConsoleFormatter())
     logger.addHandler(console_handler)
+    _installed_handlers.extend([file_handler, console_handler])
 
     set_session_id(session_id)
 
