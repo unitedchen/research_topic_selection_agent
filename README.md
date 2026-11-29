@@ -94,6 +94,8 @@ SILICONFLOW_API_KEY=<你的 key>
 
 ## 三步验证
 
+每一步**怎么判断结果是对的**（可直接复制的核对命令、预期输出、与 spec DoD 的逐条对应、日志核对、常见问题）见 [`docs/verification.md`](docs/verification.md)。
+
 ### 1. 跑一个真实会话
 
 ```bash
