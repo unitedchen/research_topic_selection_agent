@@ -1,0 +1,15 @@
+{
+  "case_id": "case_002",
+  "query": {
+    "research_idea": "我只有一张消费级显卡，想把 7B 左右的开源大模型微调到自己的法律问答数据上。想系统梳理 LoRA 之外的参数高效微调方法，比较它们在效果、显存占用和训练速度上的差异，找一个适合小算力场景的方案。",
+    "field": "LLM",
+    "timeframe": "1 semester",
+    "resource_constraints": ["单张 RTX 4090（24GB）", "法律领域问答数据约 2 万条"]
+  },
+  "expected": {
+    "key_concepts": ["parameter-efficient", "fine-tuning"],
+    "must_find_title_keywords": ["Low-Rank Adaptation", "Parameter-Efficient Transfer Learning"],
+    "min_papers": 30
+  },
+  "difficulty": "easy"
+}

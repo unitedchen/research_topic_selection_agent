@@ -1,0 +1,15 @@
+{
+  "case_id": "case_001",
+  "query": {
+    "research_idea": "我想做大语言模型的幻觉检测，最好是那种不依赖大量人工标注数据的方法，比如利用模型自身的一致性或不确定性信号；希望一个学期内能做出可投稿的初步结果。",
+    "field": "NLP",
+    "timeframe": "1 semester",
+    "resource_constraints": ["4xA100", "没有人工标注数据"]
+  },
+  "expected": {
+    "key_concepts": ["hallucination", "detection"],
+    "must_find_title_keywords": ["SelfCheckGrep", "Chain-of-Verification"],
+    "min_papers": 30
+  },
+  "difficulty": "medium"
+}

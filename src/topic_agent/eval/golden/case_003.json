@@ -1,0 +1,15 @@
+{
+  "case_id": "case_003",
+  "query": {
+    "research_idea": "视觉-语言多模态大模型在对齐训练后仍然会描述图中不存在的物体或属性。我想搞清楚这类幻觉主要来自视觉编码器的信息损失，还是语言先验的过度主导，并探索相应的评估与缓解方法。",
+    "field": "CV/NLP",
+    "timeframe": "1 semester",
+    "resource_constraints": ["2xA100", "可使用公开的多模态基准数据集"]
+  },
+  "expected": {
+    "key_concepts": ["multimodal", "hallucination"],
+    "must_find_title_keywords": ["Object Hallucination", "HallusionBench"],
+    "min_papers": 30
+  },
+  "difficulty": "hard"
+}
