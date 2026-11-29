@@ -14,6 +14,8 @@ ASCI 项目 AI 高级开发岗位评估作业：设计一个"科研选题副驾�
 |---|---|
 | `REQUIREMENTS.md` | 评估作业原文整理（需求基准） |
 | `DESIGN.md` | 设计文档 v1.0：12 章 + 2 附录 |
+| `docs/glossary.md` | **术语表**：项目所有概念（S2、pgvector、interrupt()、HIL…），忘了先查这里 |
+| `docs/superpowers/specs/` | MVP 设计 spec，开发的依据 |
 | `.claude/settings.local.json` | 本机私有权限配置，**不要提交** |
 
 ## 设计文档关键章节
