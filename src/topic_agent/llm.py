@@ -28,11 +28,13 @@ class ProviderSpec:
     base_url_default: str
     default_model: str
     supports_embedding: bool
+    # 该 provider 是否接受 OpenAI 兼容扩展参数 thinking.type（GLM 的思考型模型可按档位关闭思考以降低延迟）
+    thinking_toggle: bool = False
 
 
 # default_model 为空的 provider（硅基流动）必须由 env 指定 chat model
 PROVIDERS: dict[str, ProviderSpec] = {
-    "glm": ProviderSpec("https://open.bigmodel.cn/api/paas/v4/", "glm-4-plus", True),
+    "glm": ProviderSpec("https://open.bigmodel.cn/api/paas/v4/", "glm-5.3-flash", True, thinking_toggle=True),
     "deepseek": ProviderSpec("https://api.deepseek.com", "deepseek-chat", False),
     "siliconflow": ProviderSpec("https://api.siliconflow.cn/v1", "", True),
 }
@@ -66,12 +68,19 @@ def get_chat_model(settings: Settings, tier: str = "default") -> ChatOpenAI:
             model_env = f"LLM_MODEL_REASONING 或 {model_env}"
         raise SettingsError(f"tier={tier} provider={provider} 但未配置 {model_env}（该 provider 无默认 chat model）")
 
+    # LLM_THINKING 只作用于 default 档（意图卡 / 簇命名 / 报告等轻量任务）；reasoning 档保持 provider 默认，
+    # 且只对声明了 thinking_toggle 的 provider 传扩展参数，其他 provider 零专有调用
+    extra: dict[str, Any] = {}
+    if tier == "default" and settings.llm_thinking and PROVIDERS[provider].thinking_toggle:
+        extra["extra_body"] = {"thinking": {"type": settings.llm_thinking}}
+
     return ChatOpenAI(
         model=model,
         api_key=settings.chat_api_key(provider),
         base_url=settings.chat_base_url(provider),
         temperature=0.2,
         metadata={"provider": provider},
+        **extra,
     )
 
 

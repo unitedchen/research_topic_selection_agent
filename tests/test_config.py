@@ -63,7 +63,7 @@ def test_empty_model_in_env_falls_back_to_default(tmp_path):
         tmp_path, DEEPSEEK_MODEL="", GLM_MODEL="", SILICONFLOW_MODEL=""
     )
     assert settings.deepseek_model == "deepseek-chat"
-    assert settings.glm_model == "glm-4-plus"
+    assert settings.glm_model == "glm-5.3-flash"
     assert settings.siliconflow_model == ""
 
 
@@ -219,3 +219,28 @@ def test_validate_for_run_reasoning_provider_rules(tmp_path):
         LLM_MODEL_REASONING="Qwen/Qwen3-235B-A22B",
     )
     assert ok.validate_for_run() is None
+
+
+@pytest.mark.parametrize("mode", ["enabled", "disabled"])
+def test_validate_for_run_accepts_thinking_modes(tmp_path, mode):
+    settings = _settings_from_env_file(
+        tmp_path,
+        LLM_PROVIDER="glm",
+        GLM_API_KEY="sk-glm",
+        EMBEDDING_PROVIDER="local",
+        LLM_THINKING=mode,
+    )
+    assert settings.llm_thinking == mode
+    assert settings.validate_for_run() is None
+
+
+def test_validate_for_run_rejects_unknown_thinking_mode(tmp_path):
+    settings = _settings_from_env_file(
+        tmp_path,
+        LLM_PROVIDER="glm",
+        GLM_API_KEY="sk-glm",
+        EMBEDDING_PROVIDER="local",
+        LLM_THINKING="maybe",
+    )
+    with pytest.raises(SettingsError, match="LLM_THINKING=maybe"):
+        settings.validate_for_run()

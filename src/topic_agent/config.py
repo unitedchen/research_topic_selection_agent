@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 KNOWN_CHAT_PROVIDERS: set[str] = {"glm", "deepseek", "siliconflow"}
 KNOWN_EMBEDDING_PROVIDERS: set[str] = {"glm", "siliconflow", "local"}
+THINKING_MODES: set[str] = {"enabled", "disabled"}
 
 _API_KEY_ENV = {
     "glm": "GLM_API_KEY",
@@ -41,7 +42,7 @@ class Settings(BaseSettings):
 
     glm_api_key: str = ""
     glm_base_url: str = "https://open.bigmodel.cn/api/paas/v4/"
-    glm_model: str = "glm-4-plus"
+    glm_model: str = "glm-5.3-flash"
     glm_embedding_model: str = "embedding-3"
     glm_embedding_dimensions: int = 1024
 
@@ -54,6 +55,7 @@ class Settings(BaseSettings):
 
     llm_reasoning_provider: str = ""
     llm_model_reasoning: str = ""
+    llm_thinking: str = ""  # "" 跟随 provider 默认；"enabled" / "disabled" 仅作用于 default 档
 
     database_url: str = "postgresql://localhost:5432/topic_agent"
     test_database_url: str = "postgresql://localhost:5432/topic_agent_test"
@@ -129,6 +131,9 @@ class Settings(BaseSettings):
                     self.llm_reasoning_provider, "LLM_REASONING_PROVIDER", self.llm_model_reasoning
                 )
             )
+
+        if self.llm_thinking and self.llm_thinking not in THINKING_MODES:
+            errors.append(_unsupported("LLM_THINKING", self.llm_thinking, THINKING_MODES))
 
         if errors:
             raise SettingsError("；".join(errors))

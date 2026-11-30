@@ -137,7 +137,9 @@ def raw_result(parsed: Any, content: str = "", usage: dict | None = None) -> dic
 
 def test_providers_registry():
     assert set(PROVIDERS) == {"glm", "deepseek", "siliconflow"}
-    assert PROVIDERS["glm"] == ProviderSpec("https://open.bigmodel.cn/api/paas/v4/", "glm-4-plus", True)
+    assert PROVIDERS["glm"] == ProviderSpec(
+        "https://open.bigmodel.cn/api/paas/v4/", "glm-5.3-flash", True, thinking_toggle=True
+    )
     assert PROVIDERS["deepseek"] == ProviderSpec("https://api.deepseek.com", "deepseek-chat", False)
     assert PROVIDERS["siliconflow"] == ProviderSpec("https://api.siliconflow.cn/v1", "", True)
     assert PROVIDERS["glm"].supports_embedding is True
@@ -186,7 +188,23 @@ class _BlankGlmSettings(Settings):
 def test_get_chat_model_falls_back_to_registry_default_model():
     chat = get_chat_model(_BlankGlmSettings(_env_file=None, llm_provider="glm", glm_api_key="sk-glm"))
     assert chat.metadata["provider"] == "glm"
-    assert chat.model_name == PROVIDERS["glm"].default_model == "glm-4-plus"
+    assert chat.model_name == PROVIDERS["glm"].default_model == "glm-5.3-flash"
+
+
+def test_get_chat_model_thinking_toggle_only_for_default_tier_on_supporting_provider():
+    # LLM_THINKING 只作用于 default 档，且只对声明了 thinking_toggle 的 provider 传扩展参数
+    glm = make_settings(llm_thinking="disabled")
+    assert get_chat_model(glm).extra_body == {"thinking": {"type": "disabled"}}
+    assert not get_chat_model(glm, "reasoning").extra_body
+    assert not get_chat_model(make_settings()).extra_body
+
+    # deepseek 未声明 thinking_toggle：即使配了 LLM_THINKING 也不传专有参数
+    deepseek = make_settings(
+        llm_provider="deepseek", llm_thinking="disabled",
+        llm_reasoning_provider="deepseek", llm_model_reasoning="deepseek-reasoner",
+    )
+    assert not get_chat_model(deepseek).extra_body
+    assert not get_chat_model(deepseek, "reasoning").extra_body
 
 
 @pytest.mark.parametrize(
