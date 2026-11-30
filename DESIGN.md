@@ -227,9 +227,9 @@
 
 | 数据源 | 用途 | 访问方式 | 限制 |
 |--------|------|---------|------|
-| Semantic Scholar | 主力：文献元数据、引用网络 | 官方 API（免费） | 有 rate limit |
+| Semantic Scholar | 主力：文献元数据、引用网络 | 官方 API（免费） | 无 key 走共享限流池（常 429）；免费 key 需人工审批，独立 1 req/s |
 | arXiv | 预印本全文 | 官方 API | 元数据较少 |
-| OpenAlex | 全景补充、机构/作者信息 | 官方 API（免费） | 覆盖广但质量参差 |
+| OpenAlex | **S2 的备份源**：文献元数据、引用关系；另提供机构/作者信息 | 官方 API（免费，无需 key；带 `mailto` 进礼貌池约 10 req/s） | 无 TLDR；摘要为倒排索引且覆盖低于 S2；检索相关性略粗 |
 | Crossref | DOI 元数据校验 | 官方 API | 仅有元数据 |
 | PubMed | 生医方向 | E-utilities | 仅生医 |
 | DBLP | CS 会议/期刊 | 官方 API | 仅 CS |
@@ -829,9 +829,9 @@ User Query -> Query Rewrite -> Hybrid Retrieval -> Rerank
 
 | 数据源 | 覆盖范围 | 优势 | 限制 |
 |--------|---------|------|------|
-| Semantic Scholar | 全学科 | 引用网络完整、有 TLDR、API 免费 | Rate limit (1 req/s) |
+| Semantic Scholar | 全学科 | 引用网络完整、有 TLDR、API 免费 | 无 key 时走全局共享限流池，饱和时持续 429；免费 key 需人工审批（通常 1–2 个工作日），独立 1 req/s |
 | arXiv | 物理/CS/数学 | 预印本最全 | 元数据较简单 |
-| OpenAlex | 全学科 | 覆盖最广、有机构信息 | 数据质量参差 |
+| OpenAlex | 全学科 | 无需 key、礼貌池约 10 req/s；覆盖最广、有机构信息；CC0 开放数据 | 无 TLDR；摘要为倒排索引且覆盖低于 S2；数据质量参差 |
 | Crossref | 全学科 | DOI 权威 | 仅元数据 |
 | DBLP | CS | CS 文献最全 | 仅 CS |
 
@@ -841,6 +841,36 @@ User Query -> Query Rewrite -> Hybrid Retrieval -> Rerank
 2. **并行检索**：asyncio.gather 并行调用
 3. **去重**：DOI → arXiv ID → 标题模糊匹配 → embedding 相似度
 4. **合并**：union with provenance（保留每条记录来自哪个源）
+
+**S2 备份源：OpenAlex 降级策略**
+
+S2 是主源，OpenAlex 是它的**备份源**而非并列的第二主源：两者不同时混用，只在 S2 整体不可用时按会话切换。
+
+- **触发条件**：`/paper/search` 重试耗尽仍 429 / 5xx、网络超时。未配置 `S2_API_KEY` 时（共享池）这是常态；配置 key 后是偶发。
+- **切换粒度是会话，不是请求**：S2 与 OpenAlex 的 paper_id 体系不同（40 位十六进制 vs `W…`），引用验证与去重都依赖"同一会话内 ID 同源"。因此 fallback 发生在 retrieval 节点开头——S2 检索失败则整个 Stage 2 用 OpenAlex 重跑；一旦开始用某个源，本次会话的 `search` / `references` 都走它。
+- **接口零改动**：`OpenAlexClient` 实现 `S2Client` 同样的两个方法（`search(query, limit) -> list[Paper]`、`references(paper_ids) -> dict[str, list[str]]`），retrieval 节点通过注入接收，不感知数据源。`source_tier` 规则（DOI / arXiv）与 `[paper_id]` 正则（`[A-Za-z0-9]+`，兼容 `W…`）都不需要改。
+- **字段映射**（OpenAlex `work` → `Paper`）：
+
+  | Paper 字段 | OpenAlex 字段 | 处理 |
+  |---|---|---|
+  | `paper_id` | `id` | 去掉 `https://openalex.org/` 前缀，如 `W3000100278` |
+  | `title` | `title` | 缺失则跳过 |
+  | `abstract` | `abstract_inverted_index` | 倒排索引重组为正文（按位置排序拼接）；无摘要的在检索时用 `filter=has_abstract:true` 过滤掉 |
+  | `authors` | `authorships[].author.display_name` | |
+  | `year` | `publication_year` | |
+  | `venue` | `primary_location.source.display_name` | 可能为 null |
+  | `doi` | `ids.doi` | 去掉 `https://doi.org/` 前缀 |
+  | `arxiv_id` | `locations[].landing_page_url` 含 `arxiv.org` | 配合 `type == "preprint"` |
+  | `citations` | `cited_by_count` | |
+  | `tldr` | — | OpenAlex 无 TLDR，置 None |
+  | `source_tier` | — | 复用现有规则：有 DOI 无 arXiv → B，有 arXiv → D，其余 C |
+
+- **引用关系**：`referenced_works`（OpenAlex ID 列表）去掉前缀后作为边，仍只保留两端都在本次检索集内的边（与 S2 路径一致）。批量取用 `filter=openalex_id:W1|W2|…`（OR 过滤，每批 ≤ 50 个）。
+- **限速与重试**：请求带 `mailto=`（配置项 `OPENALEX_MAILTO`，留空则走公共池）；保留 1 req/s 节流与指数退避，与 `S2Client` 同一套参数。
+- **配置**：`DATA_SOURCE=s2 | openalex`（默认 `s2`）显式选择；未显式配置时 S2 失败自动 fallback，并在 state 的 `warnings` 与日志中记录"已切换到 OpenAlex 备份源"，报告中向用户声明本次数据来源。
+- **代价**：没有 TLDR（全景摘要少了信号）、摘要覆盖较低（同一检索式召回的可用文献通常比 S2 少）、检索相关性略粗。因此它解决的是"能不能跑"，不是"跑得一样好"；拿到 S2 key 后应切回主源。
+
+MVP 不实现本节（spec 反目标"多源检索"），但 `S2Client` 以 Protocol 注入的设计已为此预留；实现范围约一个 `sources/openalex.py`（150 行左右）+ retrieval 节点开头的一次 fallback 分支。
 
 ### 8.2 来源分级规则
 
@@ -1454,11 +1484,11 @@ async def retrieval_node(state: TopicAgentState) -> dict:
 
 | 风险 | 影响 | 缓解 |
 |------|------|------|
-| 数据源 API 不稳定 | 检索失败 | 重试 + 退避 + 多源 fallback |
+| 数据源 API 不稳定 | 检索失败 | 重试 + 退避 + OpenAlex 备份源按会话切换（§8.1） |
 | LLM 幻觉 | 编造文献/结论 | 强制引用 + DOI 验证 + 人工抽检 |
 | 评估主观性 | 专家判断不一致 | 多专家 + Cohen's kappa 校准 |
 | 范围蔓延 | 想做太多功能 | 严格 Out-of-Scope 清单 |
-| 数据源 rate limit | 检索延迟高 | 请求队列 + 缓存 + 多源冗余 |
+| 数据源 rate limit | 检索延迟高 | 申请免费 S2 key（独立 1 req/s）+ 请求队列 + 缓存；无 key 时更耐心的退避 + OpenAlex 备份源 |
 
 ### 12.2 长期风险
 
