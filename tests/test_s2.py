@@ -387,3 +387,68 @@ def test_s2_call_event_logged(mock_clock, memory_handler):
     assert isinstance(batch_ev["latency_ms"], int)
     assert batch_ev["rate_limit_wait_s"] == 1.0
     assert batch_ev["status"] == 200
+
+
+# ---------- 匿名共享池的耐心重试（2026-11-30 实测无 key 单次成功率约 40%） ----------
+
+
+def _always(status: int, headers: dict | None = None):
+    return lambda request: httpx.Response(status, headers=headers or {}, json={"message": "try again"})
+
+
+def test_429_is_retried_more_patiently_than_5xx(mock_clock):
+    """rate_limit_retries 与 max_retries 是两个独立档位：429 给更多机会，5xx 不变。"""
+    with make_client(_always(429), mock_clock, max_retries=2, rate_limit_retries=5, rng=lambda: 0.0) as (client, recorder):
+        with pytest.raises(S2Error, match="429"):
+            client.search("q", limit=1)
+    assert len(recorder.requests) == 6 and len(mock_clock.sleeps) == 5
+
+    mock_clock.sleeps.clear()
+    with make_client(_always(503), mock_clock, max_retries=2, rate_limit_retries=5, rng=lambda: 0.0) as (client, recorder):
+        with pytest.raises(S2Error, match="503"):
+            client.search("q", limit=1)
+    assert len(recorder.requests) == 3 and len(mock_clock.sleeps) == 2
+
+
+def test_backoff_grows_with_jitter_and_caps(mock_clock):
+    """等待 = 基数 × (1 + rng)；基数翻倍并封顶 max_backoff_s。rng 固定 0.5 时序列可精确断言。"""
+    with make_client(_always(429), mock_clock, rate_limit_retries=5, max_backoff_s=3.0, rng=lambda: 0.5) as (client, _):
+        with pytest.raises(S2Error):
+            client.search("q", limit=1)
+    # 基数 1, 2, 3(封顶), 3, 3 → 等待 1.5, 3.0, 4.5, 4.5, 4.5
+    assert mock_clock.sleeps == pytest.approx([1.5, 3.0, 4.5, 4.5, 4.5])
+
+
+def test_retry_after_header_is_honored(mock_clock):
+    """服务端给了 Retry-After 就照做（不加抖动），不受 rng 影响。"""
+    with make_client(_always(429, {"Retry-After": "3"}), mock_clock, rate_limit_retries=2, rng=lambda: 0.99) as (client, _):
+        with pytest.raises(S2Error):
+            client.search("q", limit=1)
+    assert mock_clock.sleeps == [3.0, 3.0]
+
+
+def test_429_without_key_error_mentions_shared_pool(mock_clock):
+    with make_client(_always(429), mock_clock, rate_limit_retries=1, rng=lambda: 0.0) as (client, _):
+        with pytest.raises(S2Error) as exc_info:
+            client.search("q", limit=1)
+    assert "未配置 S2_API_KEY" in str(exc_info.value) and "共享限流池" in str(exc_info.value)
+
+    # 有 key 时 429 只是偶发，不要误导用户去申请
+    with make_client(_always(429), mock_clock, api_key="k", rate_limit_retries=1, rng=lambda: 0.0) as (client, _):
+        with pytest.raises(S2Error) as exc_info:
+            client.search("q", limit=1)
+    assert "S2_API_KEY" not in str(exc_info.value)
+
+
+def test_s2_call_log_records_attempt_and_next_retry(mock_clock, memory_handler):
+    outcomes = iter([429, 200])
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"total": 1, "offset": 0, "data": [s2_row("aaa1", "Ok")]}) if next(outcomes) == 200 else httpx.Response(429, json={})
+
+    with make_client(responder, mock_clock, rng=lambda: 0.0) as (client, _):
+        client.search("q", limit=1)
+
+    events = s2_events(memory_handler)
+    assert [ev["attempt"] for ev in events] == [1, 2]
+    assert events[0]["next_retry_in_s"] == 1.0 and "next_retry_in_s" not in events[1]

@@ -241,6 +241,7 @@ spec §2 列了五条"技术上跑通也算失败"的反目标，每条都有对
 | `uv run topic-agent` 报 `配置校验失败：…未配置 …_API_KEY` | `.env` 没填激活 provider 的 key | 按 README "配置 .env" 填；只校验激活的那一家 |
 | `psycopg.OperationalError: connection refused` | PG 服务没启动 | `brew services start postgresql@18`；`pytest` 不受影响（集成测试会 skip） |
 | `relation "sessions" does not exist` | 库建了但从未初始化 | 不需要手动建表：任何入口（`topic-agent` / `--resume` / `--list` / `eval` / 集成测试）启动时都会调 `init_db()` 幂等建表 |
-| 检索很慢 | S2 无 key 时 1 req/s，且检索分页、取 references 都要等 | 正常；配 `S2_API_KEY` 或耐心等；日志 `s2_call.rate_limit_wait_s` 能看到等待时长 |
+| 检索很慢 / 日志里一串 `status=429` | S2 无 key 时走全局共享限流池，饱和时 429 是常态（实测单次成功率约 40%） | 正常：客户端对 429 单独给 8 次带抖动的指数退避（1s→6s，单请求最长约 1 分钟），实测常在第 2–5 次成功；`s2_call` 的 `attempt` / `next_retry_in_s` 可看进度。配 `S2_API_KEY` 可获独立配额 |
+| `会话失败：S2Error('S2 /paper/search 返回 429，已重试 8 次')` | 共享池长时间饱和，耐心重试也等不到 | 稍后重试；申请免费 S2 key；或按 `DESIGN.md` §8.1 接入 OpenAlex 备份源。这是设计好的干净失败（会话标 failed、无半成品报告），`--resume` 可续跑 |
 | 评估表某行 `task_completion = 0.0` 且有 `error` | 该 case 中途异常，评估未中断 | 查 `logs/eval-<case_id>-*.jsonl` 里的 `node_error` / `session_failed`，修 prompt 后按 spec §4.8 重跑一次 |
 | `--resume` 提示会话不存在 | id 复制错，或用了另一个数据库 | `uv run topic-agent --list` 核对；`DATABASE_URL` 要和创建会话时一致 |

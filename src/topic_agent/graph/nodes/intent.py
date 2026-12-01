@@ -15,7 +15,8 @@ INTENT_SYSTEM_PROMPT = """你是科研选题助手，负责把用户的输入整
 字段要求：
 - core_question：一句话概括用户想研究的核心问题。
 - key_concepts：3-6 个英文检索关键词，必须是该领域英文文献中实际会出现的标准术语。
-- search_query：恰好一个用于 Semantic Scholar 的英文检索串，由关键术语组合而成；不要输出多个候选，不要附加解释。
+- search_query：恰好一个用于 Semantic Scholar 的英文检索串：5-8 个关键术语用空格直接拼接（如 LLM hallucination detection unsupervised self-consistency）。
+  不要使用引号或 AND / OR / NOT 等布尔语法——S2 的检索接口会把它们当成普通单词参与匹配，反而拖低召回；不要输出多个候选，不要附加解释。
 - time_window：文献发表年份范围 [起始年, 结束年]，由时间约束推断；时间约束为空或描述的是研究周期（如 1 semester）时取 [{start_year}, {current_year}]。
 - ambiguity_notes：列出输入中含糊或存在多种解读的地方（术语多义、范围不清、约束冲突等）；没有则为空列表。
 

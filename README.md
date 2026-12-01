@@ -85,7 +85,7 @@ SILICONFLOW_API_KEY=<你的 key>
 | 变量 | 作用 |
 |---|---|
 | `LLM_REASONING_PROVIDER` / `LLM_MODEL_REASONING` | Stage 4/5 深度推理档；留空则同 `LLM_PROVIDER` / 该 provider 默认 model |
-| `S2_API_KEY` | Semantic Scholar 可选 key；没有则按 1 req/s 限速 |
+| `S2_API_KEY` | Semantic Scholar 可选 key。无 key 时走全局共享限流池（1 req/s，饱和时 429 是常态）——客户端会以带抖动的指数退避耐心重试（429 最多 8 次、单请求最长约 1 分钟），日志 `s2_call` 的 `attempt` / `next_retry_in_s` 可见进度；有 key 则独立配额 |
 | `EMBEDDING_PROVIDER=local` | 本地 sentence-transformers（默认 `BAAI/bge-m3`），需 `uv sync --extra local-embedding`，离线免费 |
 | `PATH_MIN_DISTANCE` | Stage 4 路径去重阈值（描述 embedding 余弦距离低于此值的后者被丢弃），默认 0.3 |
 | `LOG_LEVEL=DEBUG` | 额外记录完整 prompt / 响应（各截断至 4000 字符） |

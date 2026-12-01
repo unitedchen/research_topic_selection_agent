@@ -3,11 +3,14 @@
 只覆盖 MVP 用到的两个端点：``/paper/search``（关键词检索，分页）与 ``/paper/batch``（批量取 references）。
 S2 元数据常见缺失（abstract / year / tldr / externalIds 为 null），解析时一律降级而不是抛错；
 无 key 时 S2 限 1 req/s，故每次请求前强制与上次请求间隔 ``min_interval``。
-429 / 5xx / 网络错误按指数退避重试，``max_retries`` 次重试（共 ``max_retries + 1`` 次请求）仍失败则抛 ``S2Error``。
+重试分两档：5xx / 网络错误重试 ``max_retries`` 次；429 是匿名请求的全局共享池被打满，饱和期动辄数十秒，
+单独给 ``rate_limit_retries`` 次（默认 8 次）更耐心的指数退避（带抖动、封顶 ``max_backoff_s``，有
+``Retry-After`` 时优先遵守）。重试耗尽才抛 ``S2Error``，无 key 时错误信息附上申请免费 key 的提示。
 """
 
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Callable
 from typing import Any
@@ -37,7 +40,10 @@ _SEARCH_ENDPOINT = "/paper/search"
 _BATCH_ENDPOINT = "/paper/batch"
 _BATCH_FIELDS = "references.paperId"
 _INITIAL_BACKOFF_S = 1.0
+_MAX_BACKOFF_S = 6.0
+_RETRY_AFTER_CAP_S = 30.0
 _NO_RESPONSE_STATUS = 0  # 网络错误时没有 HTTP 状态码，日志里用 0 占位以保持字段一致
+_S2_KEY_URL = "https://www.semanticscholar.org/product/api"
 
 
 class S2Error(Exception):
@@ -89,6 +95,18 @@ def _count_batch_results(body: Any) -> int:
     return sum(1 for item in body if item is not None) if isinstance(body, list) else 0
 
 
+def _parse_retry_after(response: httpx.Response) -> float | None:
+    raw = response.headers.get("Retry-After")
+    try:
+        return float(raw) if raw is not None else None
+    except ValueError:  # HTTP-date 形式不解析，按无 Retry-After 处理
+        return None
+
+
+def _retry_fields(retry: bool, delay: float) -> dict[str, Any]:
+    return {"next_retry_in_s": round(delay, 2)} if retry else {}
+
+
 class S2Client:
     """S2 Academic Graph 客户端：限速、退避重试、结构化日志；``clock`` / ``sleep`` 可注入便于测试。"""
 
@@ -100,13 +118,20 @@ class S2Client:
         max_retries: int = 3,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        rate_limit_retries: int = 8,
+        max_backoff_s: float = _MAX_BACKOFF_S,
+        rng: Callable[[], float] = random.random,
     ) -> None:
         headers = {"x-api-key": api_key} if api_key else None
+        self._api_key = api_key
         self._client = httpx.Client(base_url=S2_BASE_URL, transport=transport, timeout=30.0, headers=headers)
         self.min_interval = min_interval
         self.max_retries = max_retries
+        self.rate_limit_retries = rate_limit_retries
+        self.max_backoff_s = max_backoff_s
         self._clock = clock
         self._sleep = sleep
+        self._rng = rng
         self._last_request_at: float | None = None
 
     def search(self, query: str, limit: int = 150) -> list[Paper]:
@@ -178,6 +203,24 @@ class S2Client:
             return wait
         return 0.0
 
+    def _retry_plan(
+        self, status: int | None, attempt: int, backoff: float, retry_after: float | None
+    ) -> tuple[bool, float, float]:
+        """决定是否再试：返回 (是否重试, 本次等待秒数, 下一次退避基数)。status 为 None 表示网络错误。"""
+        limit = self.rate_limit_retries if status == 429 else self.max_retries
+        if attempt >= limit:
+            return False, 0.0, backoff
+        # 有 Retry-After 就照做（封顶防异常值）；否则指数退避加 [1x, 2x) 抖动，避免和别的匿名用户同步重试
+        delay = min(retry_after, _RETRY_AFTER_CAP_S) if retry_after is not None else backoff * (1.0 + self._rng())
+        return True, delay, min(backoff * 2, self.max_backoff_s)
+
+    def _exhausted_message(self, endpoint: str, status: int | None, attempt: int) -> str:
+        what = "网络错误" if status is None else f"返回 {status}"
+        message = f"S2 {endpoint} {what}，已重试 {attempt} 次"
+        if status == 429 and not self._api_key:
+            message += f"。未配置 S2_API_KEY，当前走全局共享限流池；申请免费 key（{_S2_KEY_URL}）可获得独立配额"
+        return message
+
     def _request(
         self,
         method: str,
@@ -190,18 +233,23 @@ class S2Client:
     ) -> Any:
         """发一次请求（含重试）；成功返回解析后的 JSON，每次尝试都记一条 s2_call 日志。"""
         backoff = _INITIAL_BACKOFF_S
-        for attempt in range(self.max_retries + 1):
+        attempt = 0
+        while True:
             wait_s = self._throttle()
             started = self._clock()
             self._last_request_at = started
             try:
                 response = self._client.request(method, endpoint, params=params, json=json)
             except httpx.TransportError as exc:
-                self._log_call(endpoint, started, wait_s, query=query, status=_NO_RESPONSE_STATUS, error=type(exc).__name__)
-                if attempt == self.max_retries:
-                    raise S2Error(f"S2 {endpoint} 网络错误，已重试 {attempt} 次：{exc!r}") from exc
-                self._sleep(backoff)
-                backoff *= 2
+                retry, delay, backoff = self._retry_plan(None, attempt, backoff, None)
+                self._log_call(
+                    endpoint, started, wait_s, query=query, status=_NO_RESPONSE_STATUS,
+                    attempt=attempt + 1, error=type(exc).__name__, **_retry_fields(retry, delay),
+                )
+                if not retry:
+                    raise S2Error(f"{self._exhausted_message(endpoint, None, attempt)}：{exc!r}") from exc
+                self._sleep(delay)
+                attempt += 1
                 continue
 
             status = response.status_code
@@ -209,20 +257,25 @@ class S2Client:
                 body = response.json()
             except ValueError as exc:
                 raise S2Error(f"S2 {endpoint} 返回 {status} 但响应不是合法 JSON") from exc
-            n_results = count_results(body) if status == 200 else 0
-            self._log_call(endpoint, started, wait_s, query=query, n_results=n_results, status=status)
-
+            retryable = status == 429 or status >= 500
+            retry_after = _parse_retry_after(response) if retryable else None
+            retry, delay, backoff = (
+                self._retry_plan(status, attempt, backoff, retry_after) if retryable else (False, 0.0, backoff)
+            )
+            self._log_call(
+                endpoint, started, wait_s, query=query,
+                n_results=count_results(body) if status == 200 else 0, status=status,
+                attempt=attempt + 1, **_retry_fields(retry, delay),
+            )
             if status == 200:
                 return body
-            if status == 429 or status >= 500:
-                if attempt == self.max_retries:
-                    raise S2Error(f"S2 {endpoint} 返回 {status}，已重试 {attempt} 次")
-                self._sleep(backoff)
-                backoff *= 2
+            if retryable:
+                if not retry:
+                    raise S2Error(self._exhausted_message(endpoint, status, attempt))
+                self._sleep(delay)
+                attempt += 1
                 continue
             raise S2Error(f"S2 {endpoint} 返回 {status}：{response.text[:200]}")
-
-        raise AssertionError("unreachable")
 
     def _log_call(
         self,

@@ -75,3 +75,11 @@ def test_intent_node_passes_user_input_to_prompt():
     assert state["user_input"].field in user["content"]
     assert "最近 3 年" in user["content"]
     assert "4xA100" in user["content"]
+
+
+def test_intent_prompt_forbids_boolean_search_syntax():
+    """S2 的 relevance search 不认引号 / AND / OR，会把它们当普通词；prompt 必须明确禁止。"""
+    from topic_agent.graph.nodes.intent import INTENT_SYSTEM_PROMPT
+
+    assert "空格" in INTENT_SYSTEM_PROMPT
+    assert "AND / OR / NOT" in INTENT_SYSTEM_PROMPT and "布尔" in INTENT_SYSTEM_PROMPT

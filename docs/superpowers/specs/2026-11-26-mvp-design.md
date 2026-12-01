@@ -64,7 +64,7 @@ MVP 的目的不是实现 `DESIGN.md`，而是**用一个真实跑通的端到�
   - 单元测试：不依赖 PG、网络、API key。LLM、embedding、S2、仓储全部通过可注入的接口，测试用 fake / 内存实现
   - 集成测试（`@pytest.mark.integration`）：需要 PG，连不上时 **skip 而非 fail**，覆盖 `init_db()`、pgvector 写入查询、checkpoint 存取
   - 评估（`uv run eval`）：需要真实 key，独立于 pytest
-- **Semantic Scholar**：无 key 时走全局共享限流池（饱和时持续 429，2026-11-30 实测单次成功率约 40%），1 req/s 节流；支持可选 `S2_API_KEY`（免费、人工审批通常 1–2 个工作日，独立 1 req/s）；所有请求带重试与退避。备份源 OpenAlex 见 `DESIGN.md` §8.1，MVP 不实现
+- **Semantic Scholar**：无 key 时走全局共享限流池（饱和时持续 429，2026-11-30 实测单次成功率约 40%），1 req/s 节流；支持可选 `S2_API_KEY`（免费、人工审批通常 1–2 个工作日，独立 1 req/s）；5xx / 网络错误重试 3 次；**429 单独重试 8 次**（带抖动的指数退避 1s→6s，尊重 `Retry-After`），无 key 耗尽时错误信息附申请提示。备份源 OpenAlex 见 `DESIGN.md` §8.1，MVP 不实现
 - **代码与文档**：标识符英文，文档、注释、CLI 输出中文；遵循 `CLAUDE.md` 约定
 - **分支**：在 feature 分支开发，不直接提交 main
 - **开发顺序**：所有不需要真实 key 的任务（代码、测试、评估脚本的 fake 验证）先完成；真实运行与评估放在计划末尾，届时请用户配置 `GLM_API_KEY`
