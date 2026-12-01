@@ -7,7 +7,7 @@
 
 ```bash
 # 前置：brew PG + uv sync + .env 填 key（见 README），以下全部在仓库根目录执行
-uv run pytest -q                                        # 236 passed（无 PG 时 17 skipped，不是 failed）
+uv run pytest -q                                        # 246 passed（无 PG 时 17 skipped，不是 failed）
 uv run topic-agent                                      # 真实会话：意图卡处输 e 改检索式，再 a 确认；矩阵处输 1,3 选两条
 uv run topic-agent --list                               # 刚才的会话 status 为 completed
 uv run eval                                             # 3 个 golden case 的指标表
@@ -32,8 +32,8 @@ jq -r '.event' logs/<session_id>.jsonl | sort | uniq -c  # 日志事件类型齐
 ### 2.1 跑法与预期
 
 ```bash
-uv run pytest -q                       # 全部：236 passed（PG 运行中）
-uv run pytest -m "not integration" -q  # 只跑单元：219 passed, 17 deselected
+uv run pytest -q                       # 全部：246 passed（PG 运行中）
+uv run pytest -m "not integration" -q  # 只跑单元：229 passed, 17 deselected
 uv run pytest -m integration -v        # 只跑集成：17 passed，能看到每条用例名
 uv run pytest tests/test_cli.py -q     # 单独跑一个文件：19 passed
 ```
@@ -42,7 +42,7 @@ uv run pytest tests/test_cli.py -q     # 单独跑一个文件：19 passed
 
 ```bash
 brew services stop postgresql@18
-uv run pytest -q                       # 预期：219 passed, 17 skipped，退出码 0
+uv run pytest -q                       # 预期：229 passed, 17 skipped，退出码 0
 brew services start postgresql@18
 ```
 
@@ -54,18 +54,18 @@ brew services start postgresql@18
 
 | 文件 | 用例数 | 覆盖的主张 |
 |---|---|---|
-| `test_config.py` | 18 | 只校验激活的 provider；`.env` 空值回落默认；reasoning 档回退；未知 provider 报错；import 不报错 |
+| `test_config.py` | 21 | 只校验激活的 provider；`.env` 空值回落默认；reasoning 档回退；未知 provider 报错；import 不报错 |
 | `test_schemas.py` | 13 | `ScoredDimension.score ∈ [1,5]`、`verification_status` 只能是 verified / unverified、JSON list → tuple、str key → int |
 | `test_logging_setup.py` | 13 | JSONL 一行一个 JSON；**字段名含 key 的永不写日志**；`state_changes` 列表只记长度；`GraphInterrupt` 不记为错误；重复配置幂等且不碰外部 handler |
-| `test_llm.py` | 19 | 三家 provider 统一构造；default / reasoning 分档与回退；schema 失败重试到第 3 次；非 `ValidationError` 不重试；token 跨尝试累计 |
+| `test_llm.py` | 20 | 三家 provider 统一构造；default / reasoning 分档与回退；`LLM_THINKING` 只对声明了 `thinking_toggle` 的 provider 的 default 档生效；schema 失败重试到第 3 次；非 `ValidationError` 不重试；token 跨尝试累计 |
 | `test_embedding.py` | 9 | 64 条分批；glm 传 `dimensions=1024`、siliconflow 不传；输出非 1024 维报错；本地模型缺依赖时提示 `--extra local-embedding` |
 | `test_verify.py` | 11 | `[paper_id]` 提取按序去重；`rate` 分母约定；每个 (claim, paper_id) 一行；`quote` 取摘要前 280 字符；无效 id → `unverified`、quote 为 None |
-| `test_s2.py` | 16 | `source_tier` 规则（DOI 无 arXiv → B，arXiv → D，其余 C）；缺字段行跳过；`/paper/search` 按 100 条分页；1 req/s 限速；429 / 5xx / 网络错误指数退避；其他 4xx 不重试 |
+| `test_s2.py` | 21 | `source_tier` 规则（DOI 无 arXiv → B，arXiv → D，其余 C）；缺字段行跳过；`/paper/search` 按 100 条分页；1 req/s 限速；**429 单独 8 次带抖动的指数退避（可精确断言序列）、尊重 `Retry-After`**；5xx / 网络错误 3 次；其他 4xx 不重试；无 key 耗尽时错误附申请提示；日志带 `attempt` / `next_retry_in_s` |
 | `test_pagerank.py` / `test_cluster.py` | 6 / 12 | 边方向（citing → cited）影响分数；Top-k 稳定排序；k 公式 `max(3, n//8)` 与 `min(k, n)` 钳制；轮廓系数选 k；`random_state=42` 确定性；**n=0 / n=1 / n=2 不抛异常** |
 | `test_repository_memory.py` | 10 | `save_papers` 返回缺当前模型向量的 id（切换 provider 后重算）；跨会话 upsert 只存一份；最近邻按余弦排序 |
 | `integration/test_db.py` | 4 | `init_db` 幂等（调两次不报错）；五张业务表 + `checkpoints` 存在；`vector(1024)` 写读往返；UUID 主键 |
 | `integration/test_repository_pg.py` | 11 | **同一组断言函数跑在 PostgresRepository 上**，并与内存实现的最近邻结果一致（容差 1e-5） |
-| `test_intent_node.py` / `test_hil_nodes.py` | 2 / 4 | 意图节点返回卡 + 审计记录；**真 LangGraph + MemorySaver**：`interrupt()` 后 `get_state().tasks[0].interrupts` 存在，`Command(resume={"decision": "edit", ...})` 后卡被替换；approve 保持原卡 |
+| `test_intent_node.py` / `test_hil_nodes.py` | 3 / 4 | 意图节点返回卡 + 审计记录；prompt 明确禁止布尔检索语法；**真 LangGraph + MemorySaver**：`interrupt()` 后 `get_state().tasks[0].interrupts` 存在，`Command(resume={"decision": "edit", ...})` 后卡被替换；approve 保持原卡 |
 | `test_retrieval_node.py` | 9 | **`year=None` 与空摘要被剔除**；`embedding_model` 不匹配的旧行被重新 embed；引用边只保留两端都在集内的；< 10 篇放宽年份重搜；**S2 返回空列表 → 0 篇 + warning，不抛异常** |
 | `test_landscape_node.py` | 13 | 聚类命名写回 repo；PageRank hub 进 landmarks；饱和度三档；**2 篇文献不抛异常**；0 篇返回空视图 + warning |
 | `test_path_gen_node.py` | 10 | **先验证再裁剪**（被去重 / 截断的路径也留下证据行）；不在检索集的 id → `unverified`；LLM 给的 novelty 被最近邻公式覆盖；近似去重；不足补一批；超 5 取前 5；id 重编号 |
@@ -211,7 +211,7 @@ grep -c '<你 key 的前 8 位>' logs/$SID.jsonl  # 预期 0
 |---|---|---|---|---|
 | 1 | `uv run topic-agent` 在本机 PG 上跑通，产出 `reports/<id>.md` | §3 走一遍；`ls reports/$SID.md` | `test_cli.py::test_main_full_run_with_fakes`、`integration/test_graph_pg.py` | 待填 |
 | 2 | HIL-1 选 `e` 修改后按修改后检索式执行；HIL-3 选 2 条后报告含 2 条 | §3；`grep -c "^### [0-9]\. " reports/$SID.md` == 2 | `test_build_graph.py::test_e2e_intent_edit_changes_search_query`、`test_hil_nodes.py` | 待填 |
-| 3 | `uv run pytest` 全绿，不依赖网络与 API key | §2.1；停 PG 再跑一次 | 236 passed / 17 skipped | — |
+| 3 | `uv run pytest` 全绿，不依赖网络与 API key | §2.1；停 PG 再跑一次 | 246 passed / 17 skipped | — |
 | 4 | `uv run eval` 输出指标表，`citation_verify_rate ≥ 0.95`、`hallucination_rate ≤ 0.05` | §5 | `test_metrics.py`、`test_run_eval.py`（fake 下指标计算正确） | 待填 |
 | 5 | 报告中每个 `unverified` 引用都有可见标注 | `grep -c '\| ⚠️ unverified \|' reports/$SID.md` 与证据汇总行的 unverified 数一致 | `test_report_render.py::test_render_marks_unverified` | 待填 |
 | 6 | 评估者按 README 从 clone 到跑通三步无需额外说明；无 PG 时集成测试 skip | 换一台机器按 README 走；§2.1 停 PG | `tests/conftest.py::pg_dsn` | 待填 |
