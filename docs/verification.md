@@ -7,7 +7,7 @@
 
 ```bash
 # 前置：brew PG + uv sync + .env 填 key（见 README），以下全部在仓库根目录执行
-uv run pytest -q                                        # 246 passed（无 PG 时 17 skipped，不是 failed）
+uv run pytest -q                                        # 270 passed（无 PG 时 17 skipped，不是 failed）
 uv run topic-agent                                      # 真实会话：意图卡处输 e 改检索式，再 a 确认；矩阵处输 1,3 选两条
 uv run topic-agent --list                               # 刚才的会话 status 为 completed
 uv run eval                                             # 3 个 golden case 的指标表
@@ -32,8 +32,8 @@ jq -r '.event' logs/<session_id>.jsonl | sort | uniq -c  # 日志事件类型齐
 ### 2.1 跑法与预期
 
 ```bash
-uv run pytest -q                       # 全部：246 passed（PG 运行中）
-uv run pytest -m "not integration" -q  # 只跑单元：229 passed, 17 deselected
+uv run pytest -q                       # 全部：270 passed（PG 运行中）
+uv run pytest -m "not integration" -q  # 只跑单元：253 passed, 17 deselected
 uv run pytest -m integration -v        # 只跑集成：17 passed，能看到每条用例名
 uv run pytest tests/test_cli.py -q     # 单独跑一个文件：19 passed
 ```
@@ -42,7 +42,7 @@ uv run pytest tests/test_cli.py -q     # 单独跑一个文件：19 passed
 
 ```bash
 brew services stop postgresql@18
-uv run pytest -q                       # 预期：229 passed, 17 skipped，退出码 0
+uv run pytest -q                       # 预期：253 passed, 17 skipped，退出码 0
 brew services start postgresql@18
 ```
 
@@ -75,6 +75,7 @@ brew services start postgresql@18
 | `test_cli.py` | 19 | 输入校验（空想法重问；`0` / `1,2,3` / `9` / `1,1` / 非数字全部拒绝并重新提示）；`hil_interrupt` / `hil_resume` 成对；**`--resume` 从中断点续跑且 `intent_node` 只执行一次**；restart → failed；`LLMSchemaError` → status failed、退出码 1、无 traceback；`--list`；配置错误在连 PG 之前返回 1 |
 | `test_metrics.py` / `test_run_eval.py` | 9 / 3 | 每个指标的精确值（含分母为空的约定）；3 个 case 全跑完并落盘；**单 case 异常 → `task_completion=0` 并继续**；注入 graph_factory 时不 import cli |
 | `integration/test_graph_pg.py` | 2 | **真 PostgresSaver：跑到 HIL-1 中断 → 关闭连接 → 新开连接 → resume 到完成**；真 pgvector 最近邻（自身向量相似度 ≈ 1.0） |
+| `test_openalex.py` / `test_paper_source.py` | 15 / 9 | OpenAlex 倒排摘要重组、`ids.arxiv` / DOI / venue 映射、tier 规则与 S2 一致、cursor 分页、50 个一批的 OR 过滤、429 退避 / `Retry-After` / 4xx 不重试；**选源三分支与 fallback 粒度是会话**（主源失败后后续 search / references 都走备份源，非 SourceError 不切换）；retrieval 节点切换时写 warning |
 
 ### 2.3 如果只看五个测试
 
@@ -211,7 +212,7 @@ grep -c '<你 key 的前 8 位>' logs/$SID.jsonl  # 预期 0
 |---|---|---|---|---|
 | 1 | `uv run topic-agent` 在本机 PG 上跑通，产出 `reports/<id>.md` | §3 走一遍；`ls reports/$SID.md` | `test_cli.py::test_main_full_run_with_fakes`、`integration/test_graph_pg.py` | 待填 |
 | 2 | HIL-1 选 `e` 修改后按修改后检索式执行；HIL-3 选 2 条后报告含 2 条 | §3；`grep -c "^### [0-9]\. " reports/$SID.md` == 2 | `test_build_graph.py::test_e2e_intent_edit_changes_search_query`、`test_hil_nodes.py` | 待填 |
-| 3 | `uv run pytest` 全绿，不依赖网络与 API key | §2.1；停 PG 再跑一次 | 246 passed / 17 skipped | — |
+| 3 | `uv run pytest` 全绿，不依赖网络与 API key | §2.1；停 PG 再跑一次 | 270 passed / 17 skipped | — |
 | 4 | `uv run eval` 输出指标表，`citation_verify_rate ≥ 0.95`、`hallucination_rate ≤ 0.05` | §5 | `test_metrics.py`、`test_run_eval.py`（fake 下指标计算正确） | 待填 |
 | 5 | 报告中每个 `unverified` 引用都有可见标注 | `grep -c '\| ⚠️ unverified \|' reports/$SID.md` 与证据汇总行的 unverified 数一致 | `test_report_render.py::test_render_marks_unverified` | 待填 |
 | 6 | 评估者按 README 从 clone 到跑通三步无需额外说明；无 PG 时集成测试 skip | 换一台机器按 README 走；§2.1 停 PG | `tests/conftest.py::pg_dsn` | 待填 |
@@ -242,6 +243,7 @@ spec §2 列了五条"技术上跑通也算失败"的反目标，每条都有对
 | `psycopg.OperationalError: connection refused` | PG 服务没启动 | `brew services start postgresql@18`；`pytest` 不受影响（集成测试会 skip） |
 | `relation "sessions" does not exist` | 库建了但从未初始化 | 不需要手动建表：任何入口（`topic-agent` / `--resume` / `--list` / `eval` / 集成测试）启动时都会调 `init_db()` 幂等建表 |
 | 检索很慢 / 日志里一串 `status=429` | S2 无 key 时走全局共享限流池，饱和时 429 是常态（实测单次成功率约 40%） | 正常：客户端对 429 单独给 8 次带抖动的指数退避（1s→6s，单请求最长约 1 分钟），实测常在第 2–5 次成功；`s2_call` 的 `attempt` / `next_retry_in_s` 可看进度。配 `S2_API_KEY` 可获独立配额 |
-| `会话失败：S2Error('S2 /paper/search 返回 429，已重试 8 次')` | 共享池长时间饱和，耐心重试也等不到 | 稍后重试；申请免费 S2 key；或按 `DESIGN.md` §8.1 接入 OpenAlex 备份源。这是设计好的干净失败（会话标 failed、无半成品报告），`--resume` 可续跑 |
+| 日志出现 `source_fallback`，报告 warnings 含"已切换到 openalex 备份源" | 有 S2 key 时 S2 主源失败，整会话切到 OpenAlex | 正常的降级路径；拿到 key 后 S2 恢复则自动用回主源。两者 ID 体系不同，同一会话不会混用 |
+| `会话失败：S2Error('S2 /paper/search 返回 429，已重试 8 次')` | 只在 `DATA_SOURCE=s2` 显式指定时出现（该模式下没有备份源） | 去掉 `DATA_SOURCE=s2` 让它自动回退；或申请免费 S2 key。这是设计好的干净失败（会话标 failed、无半成品报告），`--resume` 可续跑 |
 | 评估表某行 `task_completion = 0.0` 且有 `error` | 该 case 中途异常，评估未中断 | 查 `logs/eval-<case_id>-*.jsonl` 里的 `node_error` / `session_failed`，修 prompt 后按 spec §4.8 重跑一次 |
 | `--resume` 提示会话不存在 | id 复制错，或用了另一个数据库 | `uv run topic-agent --list` 核对；`DATABASE_URL` 要和创建会话时一致 |

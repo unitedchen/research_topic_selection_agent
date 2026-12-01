@@ -38,7 +38,7 @@ MVP 的目的不是实现 `DESIGN.md`，而是**用一个真实跑通的端到�
 | BGE-M3 本地模型 | 换 GLM embedding API，省掉 PyTorch 和 2GB 下载 | 4.2 / 4.3 |
 | FastAPI / Next.js | CLI 直接调 graph，REST 接口已在 DESIGN.md 10.1 定义 | 3.3 / 10.1 |
 | Celery / Redis | 单进程同步执行足够 | 4.5 |
-| arXiv / OpenAlex / Crossref | S2 单源已含元数据 + 引用关系。OpenAlex 定位为 **S2 的备份源**（S2 限流时按会话切换），设计见 `DESIGN.md` §8.1；MVP 不实现，`S2Client` 以 Protocol 注入已为它预留 | 4.4 / 8.1 |
+| arXiv / OpenAlex / Crossref | S2 单源已含元数据 + 引用关系。OpenAlex 定位为 **S2 的备份源**（S2 限流时按会话切换），设计见 `DESIGN.md` §8.1。**2026-12-01 在 `feat/openalex-source` 分支实现**：`DATA_SOURCE` 选源，有 S2 key 则 S2 主源 + OpenAlex 会话级自动备份，无 key 直接 OpenAlex；`feat/mvp-implementation` 分支保持 S2 单源 | 4.4 / 8.1 |
 | 全文 PDF 解析 | 仅用摘要，`quote` 从摘要取 | 7.3（与 7.7 的矛盾按 7.7 处理） |
 | L1 静态知识库（venue_ranking / ontology） | source_tier 用简化规则：有 DOI 且非 arXiv → B，arXiv → D，其余 C；概念标签由 LLM 自由生成 | 7.2 |
 | L3 跨会话累积 | 论文表按 paper_id 全局去重存储，但不做周级刷新 | 7.4 |
@@ -64,7 +64,7 @@ MVP 的目的不是实现 `DESIGN.md`，而是**用一个真实跑通的端到�
   - 单元测试：不依赖 PG、网络、API key。LLM、embedding、S2、仓储全部通过可注入的接口，测试用 fake / 内存实现
   - 集成测试（`@pytest.mark.integration`）：需要 PG，连不上时 **skip 而非 fail**，覆盖 `init_db()`、pgvector 写入查询、checkpoint 存取
   - 评估（`uv run eval`）：需要真实 key，独立于 pytest
-- **Semantic Scholar**：无 key 时走全局共享限流池（饱和时持续 429，2026-11-30 实测单次成功率约 40%），1 req/s 节流；支持可选 `S2_API_KEY`（免费、人工审批通常 1–2 个工作日，独立 1 req/s）；5xx / 网络错误重试 3 次；**429 单独重试 8 次**（带抖动的指数退避 1s→6s，尊重 `Retry-After`），无 key 耗尽时错误信息附申请提示。备份源 OpenAlex 见 `DESIGN.md` §8.1，MVP 不实现
+- **Semantic Scholar**：无 key 时走全局共享限流池（饱和时持续 429，2026-11-30 实测单次成功率约 40%），1 req/s 节流；支持可选 `S2_API_KEY`（免费、人工审批通常 1–2 个工作日，独立 1 req/s）；5xx / 网络错误重试 3 次；**429 单独重试 8 次**（带抖动的指数退避 1s→6s，尊重 `Retry-After`），无 key 耗尽时错误信息附申请提示。备份源 OpenAlex 见 `DESIGN.md` §8.1，在 `feat/openalex-source` 分支实现（实测 150 篇 7 秒、无需 key）
 - **代码与文档**：标识符英文，文档、注释、CLI 输出中文；遵循 `CLAUDE.md` 约定
 - **分支**：在 feature 分支开发，不直接提交 main
 - **开发顺序**：所有不需要真实 key 的任务（代码、测试、评估脚本的 fake 验证）先完成；真实运行与评估放在计划末尾，届时请用户配置 `GLM_API_KEY`

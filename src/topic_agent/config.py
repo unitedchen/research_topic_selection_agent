@@ -12,6 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 KNOWN_CHAT_PROVIDERS: set[str] = {"glm", "deepseek", "siliconflow"}
 KNOWN_EMBEDDING_PROVIDERS: set[str] = {"glm", "siliconflow", "local"}
 THINKING_MODES: set[str] = {"enabled", "disabled"}
+KNOWN_DATA_SOURCES: set[str] = {"s2", "openalex"}
 
 _API_KEY_ENV = {
     "glm": "GLM_API_KEY",
@@ -60,6 +61,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://localhost:5432/topic_agent"
     test_database_url: str = "postgresql://localhost:5432/topic_agent_test"
     s2_api_key: str = ""
+    # 留空：有 S2_API_KEY 则 S2 主源 + OpenAlex 备份，否则直接 OpenAlex（匿名 S2 共享池不可靠）
+    data_source: str = ""
+    openalex_mailto: str = ""
     log_level: str = "INFO"
     path_min_distance: float = 0.3
 
@@ -134,6 +138,9 @@ class Settings(BaseSettings):
 
         if self.llm_thinking and self.llm_thinking not in THINKING_MODES:
             errors.append(_unsupported("LLM_THINKING", self.llm_thinking, THINKING_MODES))
+
+        if self.data_source and self.data_source not in KNOWN_DATA_SOURCES:
+            errors.append(_unsupported("DATA_SOURCE", self.data_source, KNOWN_DATA_SOURCES))
 
         if errors:
             raise SettingsError("；".join(errors))

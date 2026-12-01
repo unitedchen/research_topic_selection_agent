@@ -34,7 +34,7 @@ from topic_agent.llm import get_chat_model
 from topic_agent.logging_setup import configure_logging, log_event
 from topic_agent.repository import PostgresRepository, Repository
 from topic_agent.schemas import CandidatePath, ComparisonMatrix, IntentCard, UserInput
-from topic_agent.sources.s2 import S2Client
+from topic_agent.sources import get_paper_source
 
 LOG_DIR = Path("logs")
 REPORTS_DIR = Path("reports")
@@ -298,15 +298,15 @@ def build_app(
     chat = get_chat_model(settings)
     reasoning = get_chat_model(settings, "reasoning")
     embedder = get_embedding_client(settings)
-    s2 = S2Client(api_key=settings.s2_api_key or None)
-    _stack.callback(getattr(s2, "close", lambda: None))
+    source = get_paper_source(settings)
+    _stack.callback(getattr(source, "close", lambda: None))
     repo = repo if repo is not None else PostgresRepository(get_engine(settings.database_url))
     if checkpointer is None:
         checkpointer = _stack.enter_context(open_checkpointer(settings.database_url))
     graph = build_graph(
         intent=build_intent_node(chat),
         hil_intent=build_hil_intent_node(repo),
-        retrieval=build_retrieval_node(s2, embedder, repo),
+        retrieval=build_retrieval_node(source, embedder, repo),
         landscape=build_landscape_node(repo, chat),
         path_gen=build_path_gen_node(repo, reasoning, embedder, settings.path_min_distance),
         compare=build_compare_node(repo, reasoning),

@@ -20,6 +20,8 @@ from pydantic import ValidationError
 
 from topic_agent.logging_setup import log_event
 from topic_agent.schemas import Paper
+from topic_agent.sources.errors import SourceError
+from topic_agent.sources.tier import compute_source_tier
 
 __all__ = [
     "BATCH_SIZE",
@@ -46,17 +48,8 @@ _NO_RESPONSE_STATUS = 0  # 网络错误时没有 HTTP 状态码，日志里用 0
 _S2_KEY_URL = "https://www.semanticscholar.org/product/api"
 
 
-class S2Error(Exception):
+class S2Error(SourceError):
     """S2 请求失败：重试耗尽，或收到不可重试的 4xx。"""
-
-
-def compute_source_tier(doi: str | None, arxiv_id: str | None) -> str:
-    """来源分级：有 arXiv → D；有 DOI 且无 arXiv → B；其余 C（spec §4.5）。"""
-    if arxiv_id:
-        return "D"
-    if doi:
-        return "B"
-    return "C"
 
 
 def _parse_paper(row: dict[str, Any]) -> Paper | None:

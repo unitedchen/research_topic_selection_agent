@@ -341,7 +341,7 @@ def test_build_app_wires_real_dependencies_without_init_db(monkeypatch, tmp_path
     monkeypatch.setattr(cli, "init_db", lambda url: calls.append(("init_db", url)))
     monkeypatch.setattr(cli, "get_chat_model", lambda s, tier="default": (calls.append(("chat", tier)), chat)[1])
     monkeypatch.setattr(cli, "get_embedding_client", lambda s: (calls.append(("embed", s.embedding_provider)), embedder)[1])
-    monkeypatch.setattr(cli, "S2Client", lambda api_key=None: (calls.append(("s2", api_key)), s2)[1])
+    monkeypatch.setattr(cli, "get_paper_source", lambda s: (calls.append(("source", s.data_source)), s2)[1])
     monkeypatch.setattr(cli, "get_engine", lambda url: (calls.append(("engine", url)), "ENGINE")[1])
     monkeypatch.setattr(cli, "PostgresRepository", lambda engine: (calls.append(("repo", engine)), fake_repo)[1])
 
@@ -350,7 +350,7 @@ def test_build_app_wires_real_dependencies_without_init_db(monkeypatch, tmp_path
     assert repo is fake_repo
     assert ("chat", "default") in calls and ("chat", "reasoning") in calls
     assert ("embed", "siliconflow") in calls
-    assert ("s2", "k-s2") in calls
+    assert ("source", "") in calls
     assert ("engine", "postgresql://db/topic_agent") in calls and ("repo", "ENGINE") in calls
     assert not [c for c in calls if c[0] == "init_db"]
     assert {"intent", "hil_intent", "retrieval", "landscape", "path_gen", "compare", "hil_path", "report"} <= set(graph.nodes)

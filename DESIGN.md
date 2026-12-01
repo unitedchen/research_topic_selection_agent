@@ -860,7 +860,7 @@ S2 是主源，OpenAlex 是它的**备份源**而非并列的第二主源：两�
   | `year` | `publication_year` | |
   | `venue` | `primary_location.source.display_name` | 可能为 null |
   | `doi` | `ids.doi` | 去掉 `https://doi.org/` 前缀 |
-  | `arxiv_id` | `locations[].landing_page_url` 含 `arxiv.org` | 配合 `type == "preprint"` |
+  | `arxiv_id` | `ids.arxiv` | 去掉 `https://arxiv.org/abs/` 前缀（2026-12-01 实测该字段直接可用，比解析 landing page 可靠） |
   | `citations` | `cited_by_count` | |
   | `tldr` | — | OpenAlex 无 TLDR，置 None |
   | `source_tier` | — | 复用现有规则：有 DOI 无 arXiv → B，有 arXiv → D，其余 C |
@@ -870,7 +870,7 @@ S2 是主源，OpenAlex 是它的**备份源**而非并列的第二主源：两�
 - **配置**：`DATA_SOURCE=s2 | openalex`（默认 `s2`）显式选择；未显式配置时 S2 失败自动 fallback，并在 state 的 `warnings` 与日志中记录"已切换到 OpenAlex 备份源"，报告中向用户声明本次数据来源。
 - **代价**：没有 TLDR（全景摘要少了信号）、摘要覆盖较低（同一检索式召回的可用文献通常比 S2 少）、检索相关性略粗。因此它解决的是"能不能跑"，不是"跑得一样好"；拿到 S2 key 后应切回主源。
 
-MVP 不实现本节（spec 反目标"多源检索"），但 `S2Client` 以 Protocol 注入的设计已为此预留；实现范围约一个 `sources/openalex.py`（150 行左右）+ retrieval 节点开头的一次 fallback 分支。
+**实现状态（2026-12-01）**：在 `feat/openalex-source` 分支落地——`sources/openalex.py`（`OpenAlexClient`）、`sources/__init__.py`（`PaperSource` 协议、`get_paper_source`、`FallbackPaperSource` 会话级切换）。选源规则：`DATA_SOURCE=openalex` 只用 OpenAlex；留空且有 `S2_API_KEY` 则 S2 主源 + OpenAlex 备份；留空且无 key 直接 OpenAlex（匿名共享池不可靠，不白等一轮重试）。真机实测：150 篇 / 7 秒 / 全部有摘要，全图跑通且引用全部可验证。`feat/mvp-implementation` 分支保持 S2 单源不变。
 
 ### 8.2 来源分级规则
 

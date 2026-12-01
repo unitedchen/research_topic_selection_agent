@@ -59,7 +59,7 @@ Pi、DeepSeek Harness 属于 agent harness（模型自主循环调工具，面�
 
 S2 一个 API 同时提供元数据、摘要、TLDR、作者、venue 和引用关系（references / citations），**单源即可跑通全流程**。arXiv（预印本、PDF）和 OpenAlex（机构信息）是冗余补充，MVP 不接。
 
-**OpenAlex 定位为 S2 的备份源**（2026-11-30 确认）：S2 无 key 走共享限流池、饱和时持续 429，免费 key 需人工审批；OpenAlex 无需 key、礼貌池约 10 req/s，但无 TLDR、摘要覆盖低。切换粒度是会话（两者 paper_id 体系不同，不能按请求混用），`OpenAlexClient` 实现与 `S2Client` 相同的方法、按会话注入 retrieval 节点。完整字段映射与降级策略见 `DESIGN.md` §8.1，MVP 不实现。
+**OpenAlex 定位为 S2 的备份源**（2026-11-30 确认）：S2 无 key 走共享限流池、饱和时持续 429，免费 key 需人工审批；OpenAlex 无需 key、礼貌池约 10 req/s，但无 TLDR、摘要覆盖低。切换粒度是会话（两者 paper_id 体系不同，不能按请求混用），`OpenAlexClient` 实现与 `S2Client` 相同的方法、按会话注入 retrieval 节点。完整字段映射与降级策略见 `DESIGN.md` §8.1。**2026-12-01 在 `feat/openalex-source` 分支实现**（`OpenAlexClient` + `get_paper_source` + 会话级 `FallbackPaperSource`；无 key 直接 OpenAlex，有 key 则 S2 主源自动备份）；`feat/mvp-implementation` 保持 S2 单源。
 
 ### 存储：一个真源 + 三个派生
 

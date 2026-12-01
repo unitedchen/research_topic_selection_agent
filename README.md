@@ -85,6 +85,8 @@ SILICONFLOW_API_KEY=<你的 key>
 | 变量 | 作用 |
 |---|---|
 | `LLM_REASONING_PROVIDER` / `LLM_MODEL_REASONING` | Stage 4/5 深度推理档；留空则同 `LLM_PROVIDER` / 该 provider 默认 model |
+| `DATA_SOURCE` | 文献数据源：留空自动——有 `S2_API_KEY` 则 S2 主源 + OpenAlex 自动备份，没有则直接用 OpenAlex（无需 key）；也可显式 `s2` / `openalex`。两者 paper_id 体系不同，切换粒度是会话，不混用 |
+| `OPENALEX_MAILTO` | OpenAlex 礼貌池邮箱（约 10 req/s），留空走公共池 |
 | `S2_API_KEY` | Semantic Scholar 可选 key。无 key 时走全局共享限流池（1 req/s，饱和时 429 是常态）——客户端会以带抖动的指数退避耐心重试（429 最多 8 次、单请求最长约 1 分钟），日志 `s2_call` 的 `attempt` / `next_retry_in_s` 可见进度；有 key 则独立配额 |
 | `EMBEDDING_PROVIDER=local` | 本地 sentence-transformers（默认 `BAAI/bge-m3`），需 `uv sync --extra local-embedding`，离线免费 |
 | `PATH_MIN_DISTANCE` | Stage 4 路径去重阈值（描述 embedding 余弦距离低于此值的后者被丢弃），默认 0.3 |
@@ -159,7 +161,7 @@ src/topic_agent/
   db.py / models.py    # engine、幂等 init_db()、checkpoint serde、ORM 五张表
   repository.py        # Repository 协议 + InMemoryRepository + PostgresRepository
   logging_setup.py     # JSONL 日志、log_event()、@logged_node
-  sources/s2.py        # Semantic Scholar 客户端（限速、退避、source_tier 规则）
+  sources/             # PaperSource 协议 + 按配置选源：s2.py（Semantic Scholar）、openalex.py（备份源）、tier.py（来源分级）
   analytics/           # KMeans（轮廓系数选 k）+ NetworkX PageRank
   graph/
     state.py           # TopicAgentState：只放 ID 与结构化产出
@@ -171,4 +173,4 @@ tests/                 # 镜像 src；fakes.py / fake_app.py 提供全 fake 依�
 
 ## 已知边界（MVP 有意不做）
 
-Neo4j（引用图用 NetworkX 内存计算）、arXiv / OpenAlex 多源、全文 PDF 解析（仅用摘要，`quote` 从摘要取）、Web 层、Celery / Redis、L1 静态知识库（`source_tier` 用简化规则：有 DOI 无 arXiv → B，arXiv → D，其余 C）、LLM-as-Judge。完整记录见 spec §2 与 §6。
+Neo4j（引用图用 NetworkX 内存计算）、arXiv 多源（OpenAlex 仅作为 S2 的备份源，见 `DATA_SOURCE`）、全文 PDF 解析（仅用摘要，`quote` 从摘要取）、Web 层、Celery / Redis、L1 静态知识库（`source_tier` 用简化规则：有 DOI 无 arXiv → B，arXiv → D，其余 C）、LLM-as-Judge。完整记录见 spec §2 与 §6。
